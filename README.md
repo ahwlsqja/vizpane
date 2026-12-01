@@ -132,6 +132,7 @@ It is experimental because the relay is the foreground process of the pane and h
 In a Herdr terminal (one that sets `HC_TERMINAL_ID`):
 
 - **Claude Code pictures work.** They are drawn inside the conversation. Herdr takes a picture only as data, not as a file path, so the mod hands each picture to the terminal as PNG bytes. A picture over 2 MiB is still named by its file and shows only as its `[diagram N]` label there. At session start the agent gets the diagram rules without the side-pane parts. **Enlarge** opens the PNG in the system image viewer.
+- **Set `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` for Claude Code in Herdr.** Claude Code asks the terminal once at startup whether it shows Kitty graphics, and Herdr answers from its window. A session whose terminal the window has not picked up yet, for example one started with `hc run --bg`, can get no answer; Claude Code then shows only the `[diagram N]` labels for the whole session. The variable skips that question. Export it in your shell profile only when `HC_TERMINAL_ID` is set.
 - **There is no side pane.** The pane is a cmux browser surface, so in Herdr `push` stores an answer and nothing opens.
 - **Codex pictures do not show.** The relay does not engage under Herdr and there is no side pane, so Codex answers keep their Mermaid source.
 - **`doctor`** prints a line saying that it runs inside Herdr. The cmux checks still fail there, because the side pane needs cmux.

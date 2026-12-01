@@ -130,6 +130,7 @@ relay가 pane의 foreground process이고 cmux 터미널이 출력을 parse하�
 Herdr terminal(`HC_TERMINAL_ID`가 설정된 terminal) 안에서는 이렇게 동작합니다.
 
 - **Claude Code 그림은 나옵니다.** 그림이 대화 안에 그려집니다. Herdr는 그림을 file path로는 받지 않고 data로만 받으므로, mod가 각 그림을 PNG bytes로 terminal에 넘깁니다. 2 MiB가 넘는 그림은 여전히 file로 넘어가므로 Herdr에서는 `[도식 N]` 라벨만 보입니다. session이 시작될 때 에이전트는 옆 화면 이야기를 뺀 도식 작성 규칙을 받습니다. **크게 보기**는 PNG를 macOS 이미지 뷰어로 엽니다.
+- **Herdr에서는 Claude Code에 `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1`을 주십시오.** Claude Code는 시작할 때 한 번 terminal에 Kitty graphics를 그릴 수 있는지 묻고, Herdr는 창에서 답합니다. 창이 아직 붙지 않은 terminal(예: `hc run --bg`로 띄운 session)은 답을 못 받을 수 있고, 그러면 그 session 내내 `[도식 N]` 라벨만 보입니다. 이 변수를 주면 그 질문을 건너뜁니다. shell profile에서 `HC_TERMINAL_ID`가 있을 때만 export하십시오.
 - **옆 화면은 없습니다.** 옆 화면은 cmux browser surface이므로, Herdr에서 `push`는 답변을 저장만 하고 아무것도 열지 않습니다.
 - **Codex 그림은 나오지 않습니다.** Herdr에서는 relay가 동작하지 않고 옆 화면도 없으므로, Codex 답변의 Mermaid는 source 그대로 남습니다.
 - **`doctor`**는 Herdr 안에서 실행 중이라는 줄을 출력합니다. 옆 화면에는 cmux가 필요하므로 cmux 항목은 그대로 FAIL로 나옵니다.
