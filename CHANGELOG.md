@@ -4,7 +4,7 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.4.2] - Unreleased
+## [0.4.2] - 2026-12-01
 
 ### Fixed
 
@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Claude Code sessions inside Herdr (`HC_TERMINAL_ID` set, or `HERDR_ENV=1`) and not inside cmux get the diagram rules at session start, worded for Herdr: the picture is drawn in the conversation and there is no side pane. Codex gets nothing there, because neither the relay nor the side pane works under Herdr. Inside cmux nothing changes.
 - `doctor` prints a line when it runs inside Herdr and not cmux, saying that Claude Code pictures work there and that the side pane and Codex pictures need cmux.
+- The README's Herdr section says to set `CLAUDE_CODE_FORCE_TERMINAL_IMAGES=1` there. Claude Code asks once at startup whether the terminal shows Kitty graphics, and a Herdr terminal that the window has not picked up yet can leave that unanswered, which turns pictures off for the session.
 
 ## [0.4.1] - 2026-11-16
 
