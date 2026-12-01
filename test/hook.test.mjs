@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeStub } from './stub-cmux.mjs';
-import { SESSION_CONTEXT } from '../plugins/vizpane/lib/payload.mjs';
+import { SESSION_CONTEXT, HERDR_SESSION_CONTEXT } from '../plugins/vizpane/lib/payload.mjs';
 import { makePng } from './helpers/png.mjs';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '../plugins/vizpane/bin/vizpane.mjs');
@@ -22,6 +22,9 @@ beforeEach(() => {
     ...process.env, VIZPANE_HOME: home, VIZPANE_CMUX_BIN: stub.bin, CMUX_WORKSPACE_ID: 'ws1',
   };
   delete env.CMUX_BUNDLED_CLI_PATH;
+  // The tests may run inside Herdr; each test that wants it sets it.
+  delete env.HC_TERMINAL_ID;
+  delete env.HERDR_ENV;
 });
 
 const run = (args, input, e = env) =>
@@ -102,6 +105,33 @@ test('session-start prints context JSON only inside cmux and when not off', () =
   assert.equal(run(['hook', '--agent', 'claude', '--event', 'session-start'], '{}').stdout, '');
 });
 
+const sessionStart = (agent, e) => run(['hook', '--agent', agent, '--event', 'session-start'], '{}', e);
+const contextOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
+
+test('session-start inside Herdr gives Claude Code the Herdr context and Codex nothing', () => {
+  const herdr = { ...env, HC_TERMINAL_ID: 't1' };
+  delete herdr.CMUX_WORKSPACE_ID;
+  const claude = sessionStart('claude', herdr);
+  assert.equal(claude.status, 0);
+  assert.equal(contextOf(claude), HERDR_SESSION_CONTEXT);
+  const codex = sessionStart('codex', herdr);
+  assert.equal(codex.status, 0);
+  assert.equal(codex.stdout, '');
+  // HERDR_ENV=1, the variable Codex checks, counts as Herdr too.
+  const herdrEnv = { ...herdr, HERDR_ENV: '1' };
+  delete herdrEnv.HC_TERMINAL_ID;
+  assert.equal(contextOf(sessionStart('claude', herdrEnv)), HERDR_SESSION_CONTEXT);
+  // vizpane off, run in the same Herdr terminal, turns it off.
+  assert.equal(run(['off'], '', herdr).status, 0);
+  assert.equal(sessionStart('claude', herdr).stdout, '');
+});
+
+test('session-start inside cmux is unchanged when Herdr variables are also set', () => {
+  const both = { ...env, HC_TERMINAL_ID: 't1', HERDR_ENV: '1' };
+  assert.equal(contextOf(sessionStart('claude', both)), SESSION_CONTEXT);
+  assert.equal(contextOf(sessionStart('codex', both)), SESSION_CONTEXT);
+});
+
 test('push --file and push --last', async () => {
   const md = join(dir, 'a.md');
   writeFileSync(md, '# From file\n\ntext');
@@ -153,6 +183,11 @@ test('open, sync and doctor', () => {
   const d2 = run(['doctor'], '', noWs);
   assert.equal(d2.status, 1);
   assert.match(d2.stdout, /FAIL .*CMUX_WORKSPACE_ID/);
+  assert.doesNotMatch(d.stdout + d2.stdout, /Herdr/);
+  const d3 = run(['doctor'], '', { ...noWs, HC_TERMINAL_ID: 't1' });
+  assert.match(d3.stdout, /^ok {3}inside Herdr: Claude Code draws pictures in the conversation/m);
+  // Inside cmux the Herdr line is not printed.
+  assert.doesNotMatch(run(['doctor'], '', { ...env, HC_TERMINAL_ID: 't1' }).stdout, /Herdr/);
 });
 
 // Codex inside the vizpane relay: the hook draws the diagram in the conversation.

@@ -1,22 +1,32 @@
 import type { EngineInterface, Register } from 'claude-code'
 
-import { fitCells, hashSource, mermaidBlocks, splitBlocks } from './inline-core.mjs'
+import { base64Size, fitCells, hashSource, mermaidBlocks, sizeBudget, splitBlocks } from './inline-core.mjs'
 
 // Draws each ```mermaid block of an assistant reply as a picture inside the transcript, where the
 // block was: the reply is drawn in pieces around it (the engine's row, then Markdown). The hook point (AssistantMessage) and the cell layout follow natsukium/claude-code-figures-plugin (Apache-2.0). The
 // picture comes from the viz-render helper (inline/render.swift), which runs Mermaid in the
 // system WebKit; `vizpane renderer` builds it. Without the helper the reply is drawn unchanged.
+// The picture is handed to the terminal as PNG bytes: Herdr, tmux and iTerm2 take pictures only as
+// data and draw the alt text for a file name.
 
 const LEGACY_CELL = { width: 8, aspect: 2.1 }
 const RENDER_TIMEOUT_MS = 20000
 const CACHE_DAYS = 7
+// An Image holds PNG bytes up to 2 MiB. A larger picture is named by its file, which only a
+// terminal that reads this machine's files (kitty, Ghostty) can show.
+const MAX_PNG_BYTES = 2 * 1024 * 1024
+// Base64 characters of PNG bytes kept for redraws. Past this the least recently drawn pictures are
+// let go; drawn again, they are read again from the cache without rendering.
+const HELD_BUDGET = 48 * 1024 * 1024
 
 type Cell = { width: number; aspect: number }
-type Picture = { ok: true; file: string; width: number; height: number } | { ok: false }
+// png: the file's bytes as base64, or null when they are over MAX_PNG_BYTES or cannot be read.
+type Picture = { ok: true; file: string; png: string | null; width: number; height: number } | { ok: false }
 type Viewport = { columns: number; rows: number }
 type Setup = { root: string; helper: string | null; cell: Cell }
 
 const rendered = new Map<string, Promise<Picture>>()
+const held = sizeBudget(HELD_BUDGET)
 let setup: Promise<Setup> | undefined
 
 // The last line of stdout is the JSON answer; anything before it is noise.
@@ -68,15 +78,29 @@ async function themeOf($: EngineInterface): Promise<'dark' | 'light'> {
   }
 }
 
+// The PNG's bytes as base64, read once per picture. Reading one byte past the limit tells a
+// picture that is too large without a separate stat.
+async function bytesOf($: EngineInterface, file: string): Promise<string | null> {
+  try {
+    const { base64 } = await $.fs.read(file, { as: 'bytes', length: MAX_PNG_BYTES + 1 })
+    const size = base64Size(base64)
+    return size > 0 && size <= MAX_PNG_BYTES ? base64 : null
+  } catch {
+    return null
+  }
+}
+
 async function render($: EngineInterface, s: Setup, source: string, theme: string): Promise<Picture> {
   const id = `${hashSource(source)}-${theme}`
   const cache = `${s.root}/inline/cache`
-  const png = `${cache}/${id}.png`
+  const file = `${cache}/${id}.png`
   const meta = `${cache}/${id}.json`
   try {
-    if (await $.fs.exists(png)) {
+    if (await $.fs.exists(file)) {
       const size = JSON.parse(await $.fs.read(meta))
-      if (size.width > 0 && size.height > 0) return { ok: true, file: png, width: size.width, height: size.height }
+      if (size.width > 0 && size.height > 0) {
+        return { ok: true, file, png: await bytesOf($, file), width: size.width, height: size.height }
+      }
     }
   } catch {
     // No usable sidecar: render again.
@@ -84,25 +108,32 @@ async function render($: EngineInterface, s: Setup, source: string, theme: strin
   try {
     const src = `${cache}/${id}.mmd`
     await $.fs.write(src, source)
-    const ran = await $.process.run([s.helper as string, `${s.root}/inline/render.html`, src, png, theme], { timeoutMs: RENDER_TIMEOUT_MS })
+    const ran = await $.process.run([s.helper as string, `${s.root}/inline/render.html`, src, file, theme], { timeoutMs: RENDER_TIMEOUT_MS })
     const info = lastJson(ran.stdout)
     if (info.ok !== true || typeof info.width !== 'number' || typeof info.height !== 'number') return { ok: false }
     await $.fs.write(meta, JSON.stringify({ width: info.width, height: info.height }))
-    return { ok: true, file: png, width: info.width, height: info.height }
+    return { ok: true, file, png: await bytesOf($, file), width: info.width, height: info.height }
   } catch {
     return { ok: false }
   }
 }
 
-// One render per source and theme in a session; a reply drawn again joins the first render.
+// One render and one read per source and theme in a session; a reply drawn again joins the first.
+// A picture let go by the byte budget is found in the cache and read again when it is drawn.
 function picture($: EngineInterface, s: Setup, source: string, theme: string): Promise<Picture> {
   const key = `${theme}\0${source}`
-  let pending = rendered.get(key)
-  if (!pending) {
-    pending = render($, s, source, theme)
-    rendered.set(key, pending)
+  const pending = rendered.get(key)
+  if (pending) {
+    held.touch(key)
+    return pending
   }
-  return pending
+  const made = render($, s, source, theme)
+  rendered.set(key, made)
+  void made.then(d => {
+    if (!d.ok || d.png === null) return
+    for (const gone of held.hold(key, d.png.length)) rendered.delete(gone)
+  })
+  return made
 }
 
 // The Enlarge button: the side pane draws the diagram as a vector picture and opens it enlarged.
@@ -168,7 +199,7 @@ export const register: Register = on => {
       }
       const i = part.block
       const d = drawn[i]
-      if (!d.ok) continue
+      if (!d?.ok) continue
       const box = fitCells(d.width, d.height, viewport, s.cell)
       rows.push(
         <Box key={`viz-${i}`} marginLeft={2} marginTop={1} flexDirection="column">
@@ -177,7 +208,8 @@ export const register: Register = on => {
             <Button key={`viz-more-${i}`} label={more}
               onPress={() => { void enlarge($, blocks[i].source, d.file, `${label} ${i + 1}`, korean) }} />
           </Box>
-          <Image source={{ file: d.file, format: 'png' }} columns={box.columns} rows={box.rows} alt={`[${label} ${i + 1}]`} />
+          <Image source={d.png !== null ? { png: d.png } : { file: d.file, format: 'png' }}
+            columns={box.columns} rows={box.rows} alt={`[${label} ${i + 1}]`} />
         </Box>,
       )
     }

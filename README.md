@@ -10,7 +10,7 @@
 
 Terminal coding agents print Mermaid as source code. vizpane draws the diagram instead.
 
-- **Claude Code:** the picture appears inside the conversation, in place of the code block. This uses a Claude Code mod and works in Ghostty-based terminals such as cmux, and in kitty.
+- **Claude Code:** the picture appears inside the conversation, in place of the code block. This uses a Claude Code mod and works in Ghostty-based terminals such as cmux, in kitty, and in Herdr (see [Herdr](#herdr)).
 - **Codex:** by default the answer is shown with the diagram drawn, in a browser pane inside [cmux](https://cmux.com), the moment the agent finishes its turn. Codex has no extension point for pictures in the conversation, so vizpane can also run Codex through a terminal relay that lets Codex draw the picture in its own transcript. That is opt-in and experimental; see [Inline pictures (experimental)](#inline-pictures-experimental).
 
 There is no server, no daemon and no tool call for the agent to make.
@@ -79,7 +79,7 @@ Layers and CJK labels work the same way:
 - macOS with [cmux](https://cmux.com) (tested with 0.64)
 - Node.js 20 or later
 - Claude Code, Codex CLI, or both
-- For pictures inside Claude Code: Claude Code 2.1.290 or later, a terminal that can show images (Ghostty, cmux or kitty), and the Xcode Command Line Tools (`xcode-select --install`). `swiftc` from the tools builds the renderer once, in a few seconds. Without them Claude Code works as before and diagrams go to the pane.
+- For pictures inside Claude Code: Claude Code 2.1.290 or later, a terminal that can show images (Ghostty, cmux, kitty or Herdr), and the Xcode Command Line Tools (`xcode-select --install`). `swiftc` from the tools builds the renderer once, in a few seconds. Without them Claude Code works as before and diagrams go to the pane.
 - For pictures inside Codex (experimental): the same tools, which also provide `cc` to build the relay, and Codex started inside cmux. See [Inline pictures (experimental)](#inline-pictures-experimental).
 
 ## Install
@@ -126,6 +126,15 @@ export CMUX_CUSTOM_CODEX_PATH="$HOME/.local/state/vizpane/relay/codex"
 Add that line to your shell profile yourself (vizpane never edits dotfiles) and open a new cmux pane. If `CMUX_CUSTOM_CODEX_PATH` was already set to your own Codex, also export it as `VIZPANE_REAL_CODEX` (the command warns you). You still type `codex` or `codex resume`. The relay passes Codex's output through unchanged and adds each picture's data once, at a safe point in the stream; your keys, the terminal's modes and its size stay with Codex and your shell, and the relay never reads what you type. Ctrl+Z, `fg`, `bg` and `kill %1` are meant to work as they do without the relay, with one known difference (see Limitations). Codex shows the answer as it streams; when the turn ends the hook renders the diagram and the picture appears under the answer, so the end of the turn is about a second later (at most about 7 seconds). Pictures are not restored after `codex resume`. After a vizpane update, run the command again, or answers go back to the side pane. The current build was run live with cmux 0.64.22 and Codex 0.169.0 for job control (Ctrl+Z, `bg`, `fg` and `kill %1`, with and without `stty tostop`) and one diagram turn; pictures (six, and a tall one), resizing while Codex streams, Ctrl+G and `codex resume` were run live on an earlier build whose output path is the same. The facts about Codex it relies on were checked in the 0.169.0 source.
 
 It is experimental because the relay is the foreground process of the pane and has to follow how cmux's terminal parses output. It adds about 2,900 lines of C on Codex's output path, one extra process per Codex session (about 1.5 MB of memory), about 1.5% of a core while you page through a long answer, and output that is two to three times slower than without it (40 to 63 MB/s against about 125 MB/s, far above what Codex prints). A clipboard copy can fail in one rare case (see Limitations). Read [the setup guide](docs/codex-setup.md#inline-pictures-experimental) and [SECURITY.md](SECURITY.md) before you turn it on. To turn it off for one launch, run `VIZPANE_INLINE=off codex`. To turn it off for good, delete the export line.
+
+## Herdr
+
+In a Herdr terminal (one that sets `HC_TERMINAL_ID`):
+
+- **Claude Code pictures work.** They are drawn inside the conversation. Herdr takes a picture only as data, not as a file path, so the mod hands each picture to the terminal as PNG bytes. A picture over 2 MiB is still named by its file and shows only as its `[diagram N]` label there. At session start the agent gets the diagram rules without the side-pane parts. **Enlarge** opens the PNG in the system image viewer.
+- **There is no side pane.** The pane is a cmux browser surface, so in Herdr `push` stores an answer and nothing opens.
+- **Codex pictures do not show.** The relay does not engage under Herdr and there is no side pane, so Codex answers keep their Mermaid source.
+- **`doctor`** prints a line saying that it runs inside Herdr. The cmux checks still fail there, because the side pane needs cmux.
 
 ## Use
 

@@ -6,7 +6,7 @@
 
 터미널에서 쓰는 코딩 에이전트는 Mermaid를 코드 그대로 출력합니다. vizpane은 그 도식을 그림으로 그려 줍니다.
 
-- **Claude Code:** 대화 안, 코드 블록이 있던 자리에 그림이 나타납니다. Claude Code mod를 쓰며, cmux 같은 Ghostty 계열 터미널과 kitty에서 동작합니다.
+- **Claude Code:** 대화 안, 코드 블록이 있던 자리에 그림이 나타납니다. Claude Code mod를 쓰며, cmux 같은 Ghostty 계열 터미널, kitty, Herdr에서 동작합니다([Herdr](#herdr) 참고).
 - **Codex:** 기본은 turn이 끝나는 순간 같은 답변을 [cmux](https://cmux.com) 안의 browser 화면에 도식이 그려진 상태로 보여 주는 방식입니다. Codex에는 대화 안에 그림을 넣는 extension point가 없어서, vizpane은 Codex를 terminal relay를 거쳐 실행해 Codex가 자기 transcript에 그림을 그리게 할 수도 있습니다. 이 방식은 opt-in이고 experimental입니다. [대화 안에 그림 넣기 (experimental)](#대화-안에-그림-넣기-experimental)를 참고하세요.
 
 서버도 daemon도 없고, 에이전트가 따로 도구를 호출할 필요도 없습니다.
@@ -77,7 +77,7 @@ flowchart TB
 - macOS와 [cmux](https://cmux.com) (0.64에서 확인)
 - Node.js 20 이상
 - Claude Code 또는 Codex CLI
-- Claude Code 대화 안에 그림을 그리려면 Claude Code 2.1.290 이상, 이미지를 표시하는 터미널(Ghostty, cmux, kitty), Xcode Command Line Tools(`xcode-select --install`)가 필요합니다. 도구에 든 `swiftc`가 renderer를 한 번, 몇 초 안에 빌드합니다. 없으면 Claude Code는 예전처럼 동작하고 도식은 옆 화면으로 갑니다.
+- Claude Code 대화 안에 그림을 그리려면 Claude Code 2.1.290 이상, 이미지를 표시하는 터미널(Ghostty, cmux, kitty, Herdr), Xcode Command Line Tools(`xcode-select --install`)가 필요합니다. 도구에 든 `swiftc`가 renderer를 한 번, 몇 초 안에 빌드합니다. 없으면 Claude Code는 예전처럼 동작하고 도식은 옆 화면으로 갑니다.
 - Codex 대화 안에 그림을 그리려면(experimental) 같은 도구가 필요하고, 도구에 든 `cc`가 relay를 빌드합니다. Codex는 cmux 안에서 실행해야 합니다. [대화 안에 그림 넣기 (experimental)](#대화-안에-그림-넣기-experimental)를 참고하세요.
 
 ## 설치
@@ -124,6 +124,15 @@ export CMUX_CUSTOM_CODEX_PATH="$HOME/.local/state/vizpane/relay/codex"
 이 줄을 shell profile에 직접 추가하고 새 cmux pane을 엽니다. vizpane은 dotfile을 고치지 않습니다. `CMUX_CUSTOM_CODEX_PATH`가 이미 직접 쓰는 Codex를 가리키고 있었다면 그 값을 `VIZPANE_REAL_CODEX`로도 export하세요(명령이 경고해 줍니다). 명령은 그대로 `codex`, `codex resume`입니다. relay는 Codex의 출력만 그대로 전달하고 각 그림의 데이터를 안전한 지점에서 한 번 끼워 넣습니다. 키 입력, terminal mode, 창 크기는 Codex와 shell이 그대로 가지며 relay는 입력을 읽지 않습니다. Ctrl+Z, `fg`, `bg`, `kill %1`은 relay가 없을 때와 같게 동작하도록 설계했고, 알려진 차이가 하나 있습니다(한계 참고). Codex는 답변을 streaming으로 보여 주고, turn이 끝나면 hook이 도식을 render해 그림이 답변 아래에 나타납니다. 그동안 turn 종료가 1초쯤(최대 약 7초) 늦어집니다. `codex resume` 뒤에는 그림이 다시 나오지 않습니다. vizpane을 업데이트한 뒤에는 이 명령을 다시 실행하세요. 그렇지 않으면 답변이 다시 옆 화면으로 갑니다. 현재 build를 cmux 0.64.22와 Codex 0.169.0에서 실제로 실행해 job control(Ctrl+Z, `bg`, `fg`, `kill %1`을 `stty tostop` 유무로 각각)과 도식 turn 하나를 확인했습니다. 그림(여섯 개, 큰 그림 하나), 스트리밍 중 창 크기 변경, Ctrl+G, `codex resume`은 출력 경로가 같은 이전 build에서 실제로 실행해 봤습니다. relay가 기대는 Codex 동작은 0.169.0 source에서 확인했습니다.
 
 relay가 pane의 foreground process이고 cmux 터미널이 출력을 parse하는 방식을 따라가야 하므로 experimental입니다. Codex의 출력 경로에 C 코드 약 2,900줄이 더해지고, Codex 세션마다 process 하나(메모리 약 1.5 MB)가 늘며, 긴 답변을 scroll할 때 core 하나의 약 1.5%를 씁니다. 출력은 relay가 없을 때보다 두세 배 느립니다(약 125 MB/s 대신 40~63 MB/s로, Codex가 내보내는 양보다 훨씬 큽니다). 드물게 clipboard 복사가 실패할 수 있습니다(한계 참고). 켜기 전에 [설정 안내](docs/codex-setup.md#inline-pictures-experimental)(영문)와 [SECURITY.md](SECURITY.md)(영문)를 읽어 보세요. 한 번만 끄려면 `VIZPANE_INLINE=off codex`를 실행하고, 완전히 끄려면 export 줄을 지웁니다.
+
+## Herdr
+
+Herdr terminal(`HC_TERMINAL_ID`가 설정된 terminal) 안에서는 이렇게 동작합니다.
+
+- **Claude Code 그림은 나옵니다.** 그림이 대화 안에 그려집니다. Herdr는 그림을 file path로는 받지 않고 data로만 받으므로, mod가 각 그림을 PNG bytes로 terminal에 넘깁니다. 2 MiB가 넘는 그림은 여전히 file로 넘어가므로 Herdr에서는 `[도식 N]` 라벨만 보입니다. session이 시작될 때 에이전트는 옆 화면 이야기를 뺀 도식 작성 규칙을 받습니다. **크게 보기**는 PNG를 macOS 이미지 뷰어로 엽니다.
+- **옆 화면은 없습니다.** 옆 화면은 cmux browser surface이므로, Herdr에서 `push`는 답변을 저장만 하고 아무것도 열지 않습니다.
+- **Codex 그림은 나오지 않습니다.** Herdr에서는 relay가 동작하지 않고 옆 화면도 없으므로, Codex 답변의 Mermaid는 source 그대로 남습니다.
+- **`doctor`**는 Herdr 안에서 실행 중이라는 줄을 출력합니다. 옆 화면에는 cmux가 필요하므로 cmux 항목은 그대로 FAIL로 나옵니다.
 
 ## 사용
 

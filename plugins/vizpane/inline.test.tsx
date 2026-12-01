@@ -2,13 +2,22 @@ import { expect, test } from 'claude-code/testing'
 
 const FLOW = 'flowchart LR\n  A --> B'
 const reply = (...parts: string[]) => parts.join('\n')
+// A whole 1x1 PNG, base64.
+const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQXvgBAAKfAbXRQot4AAAAAElFTkSuQmCC'
+const MAX_PNG_BYTES = 2 * 1024 * 1024
 
-// Engine stand-ins for what the mod asks of $: the helper builds, measures and renders; the cache is empty.
-function engine(on: any, seen: { lead: string[] }) {
+type Seen = { lead: string[]; reads?: { path: string; as: string; length?: number }[] }
+
+// Engine stand-ins for what the mod asks of $: the helper builds, measures and renders; the cache is
+// empty. A read of bytes answers `bytes` (a whole PNG unless a test says otherwise).
+function engine(on: any, seen: Seen, bytes = PNG) {
   on('env.get', (_: any, e: any) => ({ value: e.name === 'HOME' ? '/h' : e.name === 'LANG' ? 'ko_KR.UTF-8' : undefined }))
   on('config.list', () => ({ value: [] }))
   on('fs.exists', () => ({ value: false }))
-  on('fs.read', () => ({ value: '{}' }))
+  on('fs.read', (_: any, e: any) => {
+    seen.reads?.push({ path: e.path, as: e.as, length: e.length })
+    return { value: e.as === 'bytes' ? { base64: bytes } : '{}' }
+  })
   on('fs.write', () => ({ value: undefined }))
   on('process.run', (_: any, e: any) => {
     const argv = e.argv as string[]
@@ -62,5 +71,40 @@ test('a reply without a diagram is left to the engine', async ($, on) => {
   expect(seen.lead).toEqual(['plain words|first=true'])
   expect(await ui.find({ type: 'Text', text: /engine:plain words/ })).toBeTruthy()
   expect(await ui.find({ type: 'Markdown' })).toBeFalsy()
+  await ui.unmount()
+})
+
+const mountReply = ($: any, text: string) =>
+  $.ui.mount({ plugin: 'vizpane', surface: 'terminal', component: 'AssistantMessage', props: { text, isFirstOfReply: true } } as any)
+
+// Herdr, tmux and iTerm2 draw a picture only from bytes; a file name shows the alt text there.
+test('a picture is handed over as PNG bytes, read once however often the reply is drawn', async ($, on) => {
+  const seen: Seen = { lead: [], reads: [] }
+  engine(on, seen)
+  const text = reply('Bytes.', '', '```mermaid', 'flowchart LR\n  P --> Q', '```')
+  for (let n = 0; n < 2; n++) {
+    const ui = await mountReply($, text)
+    const images = await ui.findAll({ type: 'Image' })
+    expect(images).toHaveLength(1)
+    expect(images[0].props.source).toEqual({ png: PNG })
+    await ui.unmount()
+  }
+  const bytesReads = seen.reads!.filter(r => r.as === 'bytes')
+  expect(bytesReads).toHaveLength(1)
+  expect(bytesReads[0].length).toBe(MAX_PNG_BYTES + 1)
+  expect(/^\/h\/\.local\/state\/vizpane\/inline\/cache\/.+-dark\.png$/.test(bytesReads[0].path)).toBe(true)
+})
+
+test('a picture over the 2 MiB an Image holds is named by its file', async ($, on) => {
+  const seen: Seen = { lead: [], reads: [] }
+  // 2,796,204 base64 characters decode to 2 MiB and one byte.
+  engine(on, seen, 'A'.repeat(2796204))
+  const ui = await mountReply($, reply('```mermaid', 'flowchart LR\n  Big --> Picture', '```'))
+  const images = await ui.findAll({ type: 'Image' })
+  expect(images).toHaveLength(1)
+  const source = images[0].props.source as Record<string, unknown>
+  expect(source.png).toBeUndefined()
+  expect(source.format).toBe('png')
+  expect(/^\/h\/\.local\/state\/vizpane\/inline\/cache\/.+-dark\.png$/.test(String(source.file))).toBe(true)
   await ui.unmount()
 })

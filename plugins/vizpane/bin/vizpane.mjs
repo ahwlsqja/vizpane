@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { hasMermaid } from '../lib/extract.mjs';
-import { parseHookPayload, SESSION_CONTEXT } from '../lib/payload.mjs';
+import { parseHookPayload, sessionContext, inHerdr } from '../lib/payload.mjs';
 import { stateRoot, wsId, saveLast, newestLast, isOff, setOff } from '../lib/store.mjs';
 import { publish, openViewer, runCmux } from '../lib/cmux.mjs';
 import { syncApp, pluginVersion, installedVersion } from '../lib/sync.mjs';
@@ -32,11 +32,12 @@ async function hookStop(agent, input) {
   spawn(process.execPath, [SELF, '_work', job], { detached: true, stdio: 'ignore' }).unref();
 }
 
-function hookSessionStart() {
+function hookSessionStart(agent) {
   syncApp();
-  if (!process.env.CMUX_WORKSPACE_ID || isOff(wsId())) return;
+  const context = sessionContext(agent);
+  if (context === null || isOff(wsId())) return;
   process.stdout.write(JSON.stringify({
-    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: SESSION_CONTEXT },
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: context },
   }) + '\n');
 }
 
@@ -69,7 +70,7 @@ async function hook(values) {
   let reply = '{"continue":true}\n';
   try {
     if (values.event === 'session-start') {
-      hookSessionStart();
+      hookSessionStart(agent);
     } else {
       const input = await readStdin();
       const inline = agent === 'codex' ? await codexInlineReply(input, startedAt).catch(() => null) : null;
@@ -218,6 +219,10 @@ async function doctor() {
   }
   // Optional: inline pictures need macOS and swiftc, so this line reports but never fails the run.
   const inline = [inlineStatus(), ...relayStatus()];
+  // Inside Herdr (and not cmux) the cmux checks above fail; this line says what works there.
+  if (inHerdr() && !process.env.CMUX_WORKSPACE_ID) {
+    inline.push('ok   inside Herdr: Claude Code draws pictures in the conversation; the side pane and Codex pictures need cmux');
+  }
   for (const c of checks) console.log(`${c.ok ? 'ok  ' : 'FAIL'} ${c.label}`);
   for (const line of inline) console.log(line);
   return checks.every((c) => c.ok) ? 0 : 1;

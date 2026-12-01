@@ -57,7 +57,7 @@ In Claude Code, when the inline renderer is built and `VIZPANE_INLINE` is not `o
 
 The Stop payload provides three fields: `last_assistant_message`, `session_id`, `cwd`. A payload without a non-empty `last_assistant_message` is ignored.
 
-The Claude Code plugin also registers a SessionStart hook (`startup`, `resume`, `clear`, `compact`). It copies the app files into the state root if the installed version is outdated. Inside a cmux workspace where auto push is not turned off, it adds the diagram-writing rules to the session context. The Codex plugin registers only the Stop hook; see [Codex setup](codex-setup.md).
+The Claude Code plugin also registers a SessionStart hook (`startup`, `resume`, `clear`, `compact`). It copies the app files into the state root if the installed version is outdated. Inside a cmux workspace where auto push is not turned off, it adds the diagram-writing rules to the session context. Inside Herdr (`HC_TERMINAL_ID` set, or `HERDR_ENV=1`) and not cmux, it adds the same rules worded for Herdr, where the picture is drawn in the conversation and there is no side pane. The Codex plugin registers only the Stop hook; see [Codex setup](codex-setup.md).
 
 ## What is stored and where
 
@@ -117,7 +117,7 @@ Commands, run as `node ~/.local/state/vizpane/bin/vizpane.mjs <command>`:
 | `sync` | Copy the app files into the state root now |
 | `codex-inline` | Build the renderer and the Codex relay, show which Codex the relay would run, and print the `export CMUX_CUSTOM_CODEX_PATH=...` line to add to your shell profile |
 | `renderer` | Build the inline renderer if it is missing, built for another version, or built from other sources. Prints one JSON line, `{"ok":true,"path":...}` or `{"ok":false,"error":...}`, and exits 0 |
-| `doctor` | Check Node, the state root, version, vendor files, `CMUX_WORKSPACE_ID` and `cmux ping`. More lines report the inline renderer and the Codex relay (`ok` or `skip`) and never fail the run |
+| `doctor` | Check Node, the state root, version, vendor files, `CMUX_WORKSPACE_ID` and `cmux ping`. More lines report the inline renderer and the Codex relay (`ok` or `skip`), and inside Herdr (not cmux) that Claude Code pictures work there, and never fail the run |
 
 The agent-facing `viz` skill wraps these commands. `off` does not stop the answer from being stored in `last/`.
 
@@ -158,11 +158,11 @@ Steps:
 1. At session start the mod runs `vizpane renderer`. That command syncs the app files and builds `<state root>/bin/viz-render` with `swiftc -O` if the file is missing or its stamp names another plugin version. The build takes a few seconds and happens once per version. If it cannot run (not macOS, no `swiftc`, `VIZPANE_INLINE=off`), the mod remembers that inline is unavailable.
 2. The mod runs `viz-render --cell` once. The helper finds the first parent process with a controlling terminal, reads the terminal's size in cells and in pixels (`TIOCGWINSZ`), and divides by the main screen's scale factor. That gives the cell size in points. If the terminal does not report pixel sizes, the mod uses 8 points wide and an aspect of 2.1.
 3. For each complete `mermaid` fence in a reply, the mod writes the source to the cache and runs `viz-render render.html source.mmd out.png dark|light`. The theme is `light` when Claude Code's theme setting contains `light`, otherwise `dark`. The helper prints the picture size in CSS pixels.
-4. The mod draws the reply in pieces, each picture where its block was: the text before the first picture is the engine's own row (it keeps the reply's bullet), each picture is an `Image` under a dim caption (`diagram N`, or `도식 N` when `LANG` starts with `ko`), and the text after a picture is a `Markdown` element, which Claude Code draws as it draws a reply. A reply that opens with a diagram gets a one-line first row naming it, so the bullet stays. A block that failed to render stays as code, and no picture or error row is added for it.
+4. The mod draws the reply in pieces, each picture where its block was: the text before the first picture is the engine's own row (it keeps the reply's bullet), each picture is an `Image` under a dim caption (`diagram N`, or `도식 N` when `LANG` starts with `ko`) that gets the PNG as bytes (Herdr, for one, takes a picture only as data and draws the `[diagram N]` alt text for a file path; a PNG over the 2 MiB an `Image` holds as bytes is named by its file), and the text after a picture is a `Markdown` element, which Claude Code draws as it draws a reply. A reply that opens with a diagram gets a one-line first row naming it, so the bullet stays. A block that failed to render stays as code, and no picture or error row is added for it.
 5. The size of the picture box in cells comes from the picture's size and the cell size. A small picture fits in at most 120 columns and 30 rows. When 30 rows would shrink the picture below 0.8 of its size, the box grows taller, only as far as 0.8 needs and at most two terminal heights less 6 rows: the transcript scrolls, and text too small to read is worse than a tall picture. A picture wider than the terminal can only shrink.
 6. Next to each picture's label is an **Enlarge** button. Clicking it runs `vizpane push --stdin --zoom` with that diagram: the side pane draws it as vector graphics and opens it enlarged. Outside cmux, it opens the PNG in the system image viewer.
 
-The mod renders each source once per session. The same source and theme reuse `<hash>-<theme>.png` and its size file from earlier sessions. Files older than 7 days are deleted at session start.
+The mod renders and reads each source once per session; it keeps the bytes of up to 48 MiB of base64 and reads the least recently drawn again from the cache when they are drawn after that. The same source and theme reuse `<hash>-<theme>.png` and its size file from earlier sessions. Files older than 7 days are deleted at session start.
 
 The pure logic (finding fences, folding, cell arithmetic, hashing) is in `claude/inline-core.mjs` and is tested with `node --test`. The cell arithmetic follows [claude-code-figures-plugin](https://github.com/natsukium/claude-code-figures-plugin) (Apache-2.0).
 
