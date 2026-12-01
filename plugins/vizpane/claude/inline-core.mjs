@@ -92,6 +92,49 @@ export function fitCells(width, height, viewport, cell) {
   return place(Math.max(MAX_ROWS, Math.min(needed, limit)));
 }
 
+// Decoded size of standard padded base64, without decoding it.
+export function base64Size(b64) {
+  if (typeof b64 !== 'string' || b64.length === 0) return 0;
+  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  return Math.floor(b64.length / 4) * 3 + Math.floor(((b64.length % 4) * 3) / 4) - pad;
+}
+
+// Keeps the total size of what it holds within budget, least recently used out first.
+// hold(key, size) adds key as the most recent and returns the keys it dropped to make room
+// (never key itself); touch(key) makes a held key the most recent.
+export function sizeBudget(budget) {
+  const sizes = new Map();
+  let total = 0;
+  return {
+    hold(key, size) {
+      const old = sizes.get(key);
+      if (old !== undefined) {
+        sizes.delete(key);
+        total -= old;
+      }
+      sizes.set(key, size);
+      total += size;
+      const dropped = [];
+      for (const [k, n] of sizes) {
+        if (total <= budget || k === key) break;
+        sizes.delete(k);
+        total -= n;
+        dropped.push(k);
+      }
+      return dropped;
+    },
+    touch(key) {
+      const n = sizes.get(key);
+      if (n === undefined) return;
+      sizes.delete(key);
+      sizes.set(key, n);
+    },
+    get total() {
+      return total;
+    },
+  };
+}
+
 // Two FNV-1a passes with different seeds: a cache key, not a security boundary.
 export function hashSource(text) {
   let a = 0x811c9dc5;

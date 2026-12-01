@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mermaidBlocks, splitBlocks, fitCells, hashSource } from '../plugins/vizpane/claude/inline-core.mjs';
+import { mermaidBlocks, splitBlocks, fitCells, hashSource, base64Size, sizeBudget } from '../plugins/vizpane/claude/inline-core.mjs';
 
 const CELL = { width: 8, aspect: 2 };
 const FLOW = 'flowchart TB\n  A --> B';
@@ -103,4 +103,28 @@ test('hashSource is stable, distinguishes sources and is file-name safe', () => 
   assert.notEqual(hashSource('ab'), hashSource('ba'));
   assert.match(hashSource(FLOW), /^[0-9a-f]{16}-[0-9a-f]+$/);
   assert.match(hashSource(''), /^[0-9a-f]{16}-0$/);
+});
+
+test('base64Size is the decoded byte count', () => {
+  for (const n of [0, 1, 2, 3, 4, 5, 6, 100, 2 * 1024 * 1024, 2 * 1024 * 1024 + 1]) {
+    const b64 = Buffer.alloc(n, 7).toString('base64');
+    assert.equal(base64Size(b64), n, `n=${n}`);
+    assert.equal(base64Size(b64.replace(/=+$/, '')), n, `unpadded n=${n}`);
+  }
+  assert.equal(base64Size(undefined), 0);
+});
+
+test('sizeBudget lets the least recently used go first and never the one just held', () => {
+  const b = sizeBudget(10);
+  assert.deepEqual(b.hold('a', 4), []);
+  assert.deepEqual(b.hold('b', 4), []);
+  b.touch('a');
+  assert.deepEqual(b.hold('c', 4), ['b']);
+  assert.equal(b.total, 8);
+  assert.deepEqual(b.hold('d', 20), ['a', 'c']);
+  assert.equal(b.total, 20);
+  assert.deepEqual(b.hold('d', 3), []);
+  assert.equal(b.total, 3);
+  b.touch('missing');
+  assert.equal(b.total, 3);
 });

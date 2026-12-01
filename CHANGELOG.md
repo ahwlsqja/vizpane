@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - Unreleased
+
+### Fixed
+
+- In Claude Code inside Herdr, each picture showed only its `[diagram N]` label. Herdr takes Kitty graphics only as data and refuses a file path, and the mod named the cached PNG by its path. The mod now hands the picture over as PNG bytes, read once per picture and session from the same cache. A picture over 2 MiB, the most an Image holds as bytes, is still named by its file. The bytes of drawn pictures are kept up to 48 MiB of base64; past that the least recently drawn are read again from the cache when drawn.
+
+### Added
+
+- Claude Code sessions inside Herdr (`HC_TERMINAL_ID` set, or `HERDR_ENV=1`) and not inside cmux get the diagram rules at session start, worded for Herdr: the picture is drawn in the conversation and there is no side pane. Codex gets nothing there, because neither the relay nor the side pane works under Herdr. Inside cmux nothing changes.
+- `doctor` prints a line when it runs inside Herdr and not cmux, saying that Claude Code pictures work there and that the side pane and Codex pictures need cmux.
+
 ## [0.4.1] - 2026-11-16
 
 ### Changed
